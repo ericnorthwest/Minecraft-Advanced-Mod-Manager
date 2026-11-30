@@ -67,7 +67,7 @@ uv run python publish.py komaru-neoforge-1211
 - Client updates are planned before being applied.
 - Replaced files are copied to an instance-local `restorepoints/` directory.
 - Downloads are staged and SHA-256 verified before installation.
-- Files outside the server-managed manifest are not deleted. Extra `.jar` files in `mods/` are renamed to `.jar.disabled` and reported.
+- Unmanaged local files are left untouched. Previously managed files removed from the server manifest are deleted only when their local hash still matches the previous baseline; locally modified files are preserved as conflicts. Extra `.jar` files in `mods/` are renamed to `.jar.disabled` and reported.
 - Personal folders such as `saves/`, `screenshots/`, `logs/` and launcher options are excluded by default.
 - Stop Minecraft before synchronizing an instance.
 
