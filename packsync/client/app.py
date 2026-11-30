@@ -90,7 +90,13 @@ class PlanScreen(Screen):
         with VerticalScroll(id="plan-list"):
             for index, item in enumerate(self.actions):
                 label = f"[{item['action'].upper()}] {item['path']} — {item['reason']}"
-                yield Checkbox(label, value=bool(item.get("selected")), id=f"action-{index}", classes="plan-item")
+                yield Checkbox(
+                    label,
+                    value=bool(item.get("selected")),
+                    disabled=item["action"] == "conflict_keep",
+                    id=f"action-{index}",
+                    classes="plan-item",
+                )
         with Horizontal(id="plan-actions"):
             yield Button("Apply selected", variant="primary", id="apply-plan", disabled=not self.actions)
             yield Button("Back", id="back-plan")
@@ -120,12 +126,19 @@ class PlanScreen(Screen):
                 int(app.config.get("parallel_downloads", 4)),
             )
             installed = sum(item["action"] == "install" for item in selected)
-            updated = sum(item["action"] in ("update", "conflict") for item in selected)
+            updated = sum(
+                item["action"] == "update" or
+                (item["action"] == "conflict" and item.get("remote_hash"))
+                for item in selected
+            )
+            removed = sum(item["action"] == "remove" for item in selected)
             disabled = sum(item["action"] == "disable" for item in selected)
             enabled = sum(item["action"] == "enable" for item in selected)
+            kept_conflicts = sum(item["action"] == "conflict_keep" for item in self.actions)
             self.app.notify(
-                f"Done: {installed} installed, {updated} updated, {enabled} re-enabled, "
-                f"{disabled} extra mods disabled. Restore point: {restorepoint}",
+                f"Done: {installed} installed, {updated} updated, {removed} removed, "
+                f"{enabled} re-enabled, {disabled} extra mods disabled. "
+                f"Kept local conflicts: {kept_conflicts}. Restore point: {restorepoint}",
                 timeout=15,
             )
             self.app.pop_screen()
