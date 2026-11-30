@@ -89,7 +89,25 @@ def create_app(settings: dict[str, Any] | None = None) -> FastAPI:
 
     @app.get("/api/v1/packs")
     async def packs(_: None = Depends(authorize)) -> dict[str, Any]:
-        return {"packs": discover_packs(packs_dir)}
+        published: list[dict[str, Any]] = []
+        for pack in discover_packs(packs_dir):
+            if settings.get("publish_mode") == "watch":
+                try:
+                    await asyncio.to_thread(refresh_one, pack)
+                except (OSError, ValueError):
+                    continue
+            try:
+                current = load_latest_manifest(manifests_dir, pack["pack_id"])
+            except (OSError, ValueError):
+                # In manual mode, a pack is not available until it has been published.
+                continue
+            published.append({
+                **pack,
+                "version": current.get("version", pack["version"]),
+                "revision": current.get("revision"),
+                "file_count": len(current.get("files", [])),
+            })
+        return {"packs": published}
 
     @app.get("/api/v1/packs/{pack_id}/manifest")
     async def manifest(pack_id: str, channel: str = "stable", _: None = Depends(authorize)) -> dict[str, Any]:
