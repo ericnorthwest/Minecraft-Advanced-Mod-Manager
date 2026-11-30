@@ -47,7 +47,11 @@ def create_app(settings: dict[str, Any] | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
 
     def refresh_one(pack: dict[str, Any]) -> None:
-        manifest = build_manifest(packs_dir / pack["pack_id"], excluded)
+        try:
+            previous = load_latest_manifest(manifests_dir, pack["pack_id"])
+        except (OSError, ValueError):
+            previous = None
+        manifest = build_manifest(packs_dir / pack["pack_id"], excluded, previous)
         write_manifest(manifest, manifests_dir)
 
     async def watch_loop() -> None:
