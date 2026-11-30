@@ -6,12 +6,14 @@ from typing import Iterable
 
 
 def normalize_rel_path(value: str) -> str:
-    normalized = value.replace("\\", "/").strip("/")
+    normalized = value.replace("\\", "/")
     path = PurePosixPath(normalized)
     if (
         not normalized
+        or normalized.startswith("/")
+        or normalized.endswith("/")
         or path.is_absolute()
-        or any(part in ("", ".", "..") or ":" in part or "\\x00" in part for part in path.parts)
+        or any(part in ("", ".", "..") or ":" in part or "\x00" in part for part in path.parts)
     ):
         raise ValueError(f"Unsafe relative path: {value!r}")
     return path.as_posix()
