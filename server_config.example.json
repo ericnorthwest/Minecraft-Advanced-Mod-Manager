@@ -1,0 +1,11 @@
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "server_url": "https://packs.example.net",
+  "token": "CHANGE_ME_TO_A_LONG_RANDOM_TOKEN",
+  "packs_dir": "./server_data/packs",
+  "manifests_dir": "./server_data/manifests",
+  "publish_mode": "watch",
+  "watch_interval_seconds": 60,
+  "excluded_paths": [".packsync.json", ".git", ".DS_Store", "Thumbs.db", "saves", "screenshots", "logs", "crash-reports", "restorepoints", ".packsync"]
+}
