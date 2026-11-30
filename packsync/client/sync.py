@@ -46,8 +46,7 @@ def compare_instance(
     auto_disable_extra_mods: bool = True,
 ) -> list[dict[str, Any]]:
     game_root = game_directory(instance_root)
-    state = load_state(instance_root)
-    baseline = state.get("files", {})
+    baseline = load_state(instance_root).get("files", {})
     remote_files = {
         item["path"]: item for item in manifest.get("files", [])
         if isinstance(item, dict) and isinstance(item.get("path"), str)
@@ -66,30 +65,31 @@ def compare_instance(
             })
             continue
         disabled_target = target.with_name(target.name + ".disabled")
+        source_disabled = False
         if not target.exists() and disabled_target.is_file() and not disabled_target.is_symlink():
-            # A previously disabled managed mod should be re-enabled by the normal install path.
-            target = disabled_target
-            local_hash = sha256_file(target)
+            source_disabled = True
+            local_hash = sha256_file(disabled_target)
         else:
             local_hash = sha256_file(target) if target.is_file() else None
         remote_hash = remote["sha256"]
-        if local_hash == remote_hash and target == safe_join(game_root, relative):
-            continue
-        if local_hash is None:
-            action, selected, reason = "install", True, "File is missing locally"
-        elif local_hash == remote_hash:
-            action, selected, reason = "enable", True, "Managed mod exists but is disabled"
-        else:
-            old_hash = baseline.get(relative)
-            if old_hash == local_hash:
-                action, selected, reason = "update", True, "Local file matches the last PackSync baseline"
+
+        if local_hash == remote_hash:
+            if source_disabled:
+                action, selected, reason = "enable", True, "The server-managed mod is present but disabled"
             else:
-                action, selected, reason = "conflict", False, "Local file was changed since the previous sync"
+                continue
+        elif local_hash is None:
+            action, selected, reason = "install", True, "File is missing locally"
+        elif baseline.get(relative) == local_hash:
+            action, selected, reason = "update", True, "Local file matches the last PackSync baseline"
+        else:
+            action, selected, reason = "conflict", False, "Local file was changed since the previous sync"
+
         actions.append({
             "id": uuid.uuid4().hex[:10], "action": action, "path": relative,
             "selected": selected, "reason": reason, "local_hash": local_hash,
             "remote_hash": remote_hash, "size": remote.get("size", 0),
-            "source_disabled": target.name.endswith(".disabled"),
+            "source_disabled": source_disabled,
         })
 
     if auto_disable_extra_mods:
@@ -98,10 +98,7 @@ def compare_instance(
             for local_path in sorted(mods_dir.rglob("*.jar")):
                 if local_path.is_symlink() or not local_path.is_file():
                     continue
-                try:
-                    relative = local_path.relative_to(game_root).as_posix()
-                except ValueError:
-                    continue
+                relative = local_path.relative_to(game_root).as_posix()
                 if is_excluded(relative, excluded_paths) or relative in remote_files:
                     continue
                 disabled = local_path.with_name(local_path.name + ".disabled")
@@ -125,13 +122,24 @@ def _make_restorepoint(instance_root: Path, touched: list[str], version: str) ->
     root = game_directory(instance_root)
     for relative in touched:
         source = safe_join(root, relative)
+        restore_to = relative
+        if not source.is_file():
+            disabled_relative = relative + ".disabled"
+            disabled_source = safe_join(root, disabled_relative)
+            if disabled_source.is_file() and not disabled_source.is_symlink():
+                source = disabled_source
+                restore_to = disabled_relative
         existed = source.is_file() and not source.is_symlink()
-        backup_relative = relative if existed else None
+        backup_relative = restore_to if existed else None
         if existed:
-            destination = safe_join(backup_root, relative)
+            destination = safe_join(backup_root, backup_relative)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
-        records[relative] = {"existed": existed, "backup": backup_relative}
+        records[relative] = {
+            "existed": existed,
+            "backup": backup_relative,
+            "restore_to": restore_to if existed else None,
+        }
     (restorepoint / "restore.json").write_text(
         json.dumps({"version": version, "files": records}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -140,8 +148,7 @@ def _make_restorepoint(instance_root: Path, touched: list[str], version: str) ->
 
 
 def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
-    manifest_path = restorepoint / "restore.json"
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data = json.loads((restorepoint / "restore.json").read_text(encoding="utf-8"))
     root = game_directory(instance_root)
     restored: list[str] = []
     for relative, info in data.get("files", {}).items():
@@ -151,11 +158,13 @@ def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
             if candidate.exists() and candidate.is_file() and not candidate.is_symlink():
                 candidate.unlink()
         if info.get("existed"):
-            backup = safe_join(restorepoint / "files", info["backup"])
+            backup_relative = info["backup"]
+            backup = safe_join(restorepoint / "files", backup_relative)
+            destination = safe_join(root, info.get("restore_to") or relative)
             if not backup.is_file():
                 raise FileNotFoundError(f"Restorepoint backup is missing: {backup}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(backup, target)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup, destination)
         restored.append(relative)
     return restored
 
@@ -172,7 +181,7 @@ async def apply_actions(
     parallel_downloads: int = 4,
 ) -> tuple[Path | None, list[str]]:
     selected = [item for item in actions if item.get("selected")]
-    selected_downloads = [item for item in selected if item["action"] in ("install", "update", "conflict", "enable")]
+    selected_downloads = [item for item in selected if item["action"] in ("install", "update", "conflict")]
     touched = [item["path"] for item in selected]
     if not touched:
         return None, []
@@ -213,12 +222,17 @@ async def apply_actions(
                     if target.is_file() and not target.is_symlink() and not disabled.exists():
                         target.rename(disabled)
                     continue
-                if item["action"] not in ("install", "update", "conflict", "enable"):
+                if item["action"] == "enable":
+                    disabled = target.with_name(target.name + ".disabled")
+                    if disabled.is_file() and not disabled.is_symlink():
+                        disabled.rename(target)
+                    continue
+                if item["action"] not in ("install", "update", "conflict"):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.is_symlink():
                     raise ValueError(f"Refusing to overwrite symbolic link: {relative}")
-                if item["action"] == "enable" or item.get("source_disabled"):
+                if item.get("source_disabled"):
                     disabled = target.with_name(target.name + ".disabled")
                     if disabled.is_file() and not disabled.is_symlink():
                         disabled.unlink()
