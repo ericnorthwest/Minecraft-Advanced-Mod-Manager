@@ -254,6 +254,7 @@ class PackSyncApp(App):
             status.update("Choose a valid instances directory.")
             return
         self.instances = load_instances(self.instances_dir)
+        server_error = None
         try:
             timeout = float(self.config.get("request_timeout_seconds", 30))
             self.packs = await fetch_packs(
@@ -261,7 +262,7 @@ class PackSyncApp(App):
             )
             remote_by_id = {item["pack_id"]: item for item in self.packs}
         except Exception as exc:
-            status.update(f"Server unavailable: {exc}")
+            server_error = str(exc)
             remote_by_id = {}
         matched = []
         for instance in self.instances:
@@ -272,10 +273,13 @@ class PackSyncApp(App):
                     instance.name, instance.pack_id, instance.channel,
                     str(remote.get("version", "?")), key=str(instance.path),
                 )
-        status.update(
-            f"Instances: {self.instances_dir}  |  Registered locally: {len(self.instances)}  "
-            f"|  Matching server packs: {len(matched)}"
-        )
+        if server_error:
+            status.update(f"Server unavailable: {server_error}  |  Registered locally: {len(self.instances)}")
+        else:
+            status.update(
+                f"Instances: {self.instances_dir}  |  Registered locally: {len(self.instances)}  "
+                f"|  Matching server packs: {len(matched)}"
+            )
         self.query_one("#scan", Button).disabled = not bool(matched)
         self.query_one("#restore", Button).disabled = not bool(self.instances)
         self.selected_instance = None
