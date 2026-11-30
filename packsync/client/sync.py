@@ -100,6 +100,35 @@ def compare_instance(
             "source_disabled": source_disabled,
         })
 
+    # Remove obsolete managed non-mod files only when their local content still
+    # matches the last server baseline. Locally edited files become conflicts.
+    for relative, old_hash in sorted(baseline.items()):
+        if relative in remote_files or is_excluded(relative, excluded_paths):
+            continue
+        if relative.startswith("mods/") and relative.casefold().endswith(".jar"):
+            continue  # Obsolete mods are handled by the automatic .jar.disabled rule.
+        try:
+            target = safe_join(game_root, relative)
+        except ValueError:
+            continue
+        if not target.is_file() or target.is_symlink():
+            continue
+        local_hash = sha256_file(target)
+        unchanged = local_hash == old_hash
+        actions.append({
+            "id": uuid.uuid4().hex[:10],
+            "action": "remove" if unchanged else "conflict",
+            "path": relative,
+            "selected": unchanged,
+            "reason": (
+                "File was removed from the server manifest"
+                if unchanged else "Server removed this file, but the local copy was modified"
+            ),
+            "local_hash": local_hash,
+            "remote_hash": None,
+            "size": target.stat().st_size,
+        })
+
     if auto_disable_extra_mods:
         mods_dir = game_root / "mods"
         if mods_dir.is_dir() and not mods_dir.is_symlink():
@@ -252,6 +281,10 @@ async def apply_actions(
                     if disabled.is_file() and not disabled.is_symlink():
                         disabled.rename(target)
                     continue
+                if item["action"] == "remove":
+                    if target.is_file() and not target.is_symlink():
+                        target.unlink()
+                    continue
                 if item["action"] not in ("install", "update", "conflict"):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -269,6 +302,8 @@ async def apply_actions(
             for item in selected:
                 if item["action"] in ("install", "update", "conflict", "enable") and item.get("remote_hash"):
                     file_state[item["path"]] = item["remote_hash"]
+                elif item["action"] == "remove":
+                    file_state.pop(item["path"], None)
             state["pack_id"] = pack_id
             state["version"] = manifest.get("version")
             state["revision"] = manifest.get("revision")
