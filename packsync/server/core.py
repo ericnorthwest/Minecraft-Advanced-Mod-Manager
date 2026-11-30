@@ -104,7 +104,7 @@ def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
             old = {}
         if old.get("revision") == manifest.get("revision"):
             # Refresh stat metadata for the watch-mode hash cache without making a new release.
-            payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n"
+            payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
             temporary = latest.with_suffix(".tmp")
             temporary.write_text(payload, encoding="utf-8")
             temporary.replace(latest)
