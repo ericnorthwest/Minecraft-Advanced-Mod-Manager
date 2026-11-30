@@ -56,7 +56,15 @@ def compare_instance(
     for relative, remote in sorted(remote_files.items()):
         if is_excluded(relative, excluded_paths):
             continue
-        target = safe_join(game_root, relative)
+        try:
+            target = safe_join(game_root, relative)
+        except ValueError:
+            actions.append({
+                "id": uuid.uuid4().hex[:10], "action": "conflict", "path": relative,
+                "selected": False, "reason": "Path contains a symbolic link or unsafe component",
+                "remote_hash": remote["sha256"], "size": remote.get("size", 0),
+            })
+            continue
         if target.is_symlink():
             actions.append({
                 "id": uuid.uuid4().hex[:10], "action": "conflict", "path": relative,
@@ -94,7 +102,7 @@ def compare_instance(
 
     if auto_disable_extra_mods:
         mods_dir = game_root / "mods"
-        if mods_dir.is_dir():
+        if mods_dir.is_dir() and not mods_dir.is_symlink():
             for local_path in sorted(mods_dir.rglob("*.jar")):
                 if local_path.is_symlink() or not local_path.is_file():
                     continue
