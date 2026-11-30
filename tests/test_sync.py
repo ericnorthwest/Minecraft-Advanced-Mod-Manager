@@ -4,17 +4,20 @@ import json
 from pathlib import Path
 
 from packsync.common import normalize_rel_path, safe_join
-from packsync.client.sync import compare_instance
+from packsync.client.sync import (
+    _make_restorepoint, compare_instance, load_state, restore_point, save_state,
+)
 from packsync.server.core import build_manifest
 
 
 def test_rejects_path_traversal(tmp_path: Path) -> None:
-    try:
-        safe_join(tmp_path, "../outside")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("path traversal should be rejected")
+    for value in ("../outside", "/etc/passwd", "C:/Windows/win.ini", "mods/../../outside"):
+        try:
+            safe_join(tmp_path, value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"path traversal should be rejected: {value}")
 
 
 def test_manifest_and_extra_mod_plan(tmp_path: Path) -> None:
@@ -34,6 +37,55 @@ def test_manifest_and_extra_mod_plan(tmp_path: Path) -> None:
     )
     assert any(item["action"] == "install" and item["path"] == "mods/required.jar" for item in actions)
     assert any(item["action"] == "disable" and item["path"] == "mods/extra.jar" for item in actions)
+
+
+def test_disabled_server_mod_is_offered_for_reenable(tmp_path: Path) -> None:
+    instance = tmp_path / "instance"
+    mods = instance / "mods"
+    mods.mkdir(parents=True)
+    (mods / "managed.jar.disabled").write_bytes(b"same bytes")
+    manifest = {
+        "files": [{
+            "path": "mods/managed.jar",
+            "size": len(b"same bytes"),
+            "sha256": __import__("hashlib").sha256(b"same bytes").hexdigest(),
+        }]
+    }
+    actions = compare_instance(instance, manifest, [], auto_disable_extra_mods=False)
+    assert len(actions) == 1
+    assert actions[0]["action"] == "enable"
+    assert actions[0]["selected"] is True
+
+
+def test_restorepoint_restores_disabled_name_and_baseline(tmp_path: Path) -> None:
+    instance = tmp_path / "instance"
+    mods = instance / "mods"
+    mods.mkdir(parents=True)
+    disabled = mods / "local.jar.disabled"
+    disabled.write_bytes(b"old local mod")
+    old_state = {"pack_id": "example", "files": {"mods/local.jar": "old-hash"}}
+    save_state(instance, old_state)
+
+    point = _make_restorepoint(instance, ["mods/local.jar"], "1.0.0")
+    disabled.rename(mods / "local.jar")
+    save_state(instance, {"pack_id": "example", "files": {"mods/local.jar": "new-hash"}})
+
+    restored = restore_point(instance, point)
+    assert restored == ["mods/local.jar"]
+    assert disabled.read_bytes() == b"old local mod"
+    assert not (mods / "local.jar").exists()
+    assert load_state(instance) == old_state
+
+
+def test_manifest_revision_includes_metadata(tmp_path: Path) -> None:
+    pack = tmp_path / "example"
+    pack.mkdir()
+    metadata = pack / ".packsync.json"
+    metadata.write_text(json.dumps({"pack_id": "example", "version": "1.0.0"}), encoding="utf-8")
+    first = build_manifest(pack, [".packsync.json"])
+    metadata.write_text(json.dumps({"pack_id": "example", "version": "1.1.0"}), encoding="utf-8")
+    second = build_manifest(pack, [".packsync.json"], first)
+    assert first["revision"] != second["revision"]
 
 
 def test_normalized_path() -> None:
