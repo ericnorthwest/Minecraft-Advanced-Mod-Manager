@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from packsync.server.app import load_server_settings
-from packsync.server.core import build_manifest, discover_packs, write_manifest
+from packsync.server.core import build_manifest, discover_packs, load_latest_manifest, write_manifest
 
 
 def publish(pack_id: str | None = None) -> list[Path]:
@@ -19,7 +19,11 @@ def publish(pack_id: str | None = None) -> list[Path]:
         raise SystemExit(f"No matching pack found: {pack_id or '(none)'}")
     written = []
     for item in available:
-        manifest = build_manifest(packs_dir / item["pack_id"], excluded)
+        try:
+            previous = load_latest_manifest(manifests_dir, item["pack_id"])
+        except (OSError, ValueError):
+            previous = None
+        manifest = build_manifest(packs_dir / item["pack_id"], excluded, previous)
         written.append(write_manifest(manifest, manifests_dir))
         print(f"Published {item['pack_id']} {manifest['version']} ({len(manifest['files'])} files)")
         print(f"  revision: {manifest['revision']}")
