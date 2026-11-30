@@ -154,4 +154,3 @@ def create_app(settings: dict[str, Any] | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
