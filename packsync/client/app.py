@@ -217,6 +217,7 @@ class PackSyncApp(App):
 
     async def on_mount(self) -> None:
         table = self.query_one("#instances", DataTable)
+        table.cursor_type = "row"
         table.add_columns("Local instance", "Pack ID", "Channel", "Server version")
         if not self.instances_dir or not self.instances_dir.is_dir():
             candidates = discover_instances_dirs()
