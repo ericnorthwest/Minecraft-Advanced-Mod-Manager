@@ -117,12 +117,12 @@ def compare_instance(
         unchanged = local_hash == old_hash
         actions.append({
             "id": uuid.uuid4().hex[:10],
-            "action": "remove" if unchanged else "conflict",
+            "action": "remove" if unchanged else "conflict_keep",
             "path": relative,
             "selected": unchanged,
             "reason": (
                 "File was removed from the server manifest"
-                if unchanged else "Server removed this file, but the local copy was modified"
+                if unchanged else "Server removed this file; local copy was modified and will be kept"
             ),
             "local_hash": local_hash,
             "remote_hash": None,
@@ -234,7 +234,10 @@ async def apply_actions(
     timeout: float = 30,
     parallel_downloads: int = 4,
 ) -> tuple[Path | None, list[str]]:
-    selected = [item for item in actions if item.get("selected")]
+    selected = [
+        item for item in actions
+        if item.get("selected") and item["action"] != "conflict_keep"
+    ]
     selected_downloads = [item for item in selected if item["action"] in ("install", "update", "conflict")]
     touched = [item["path"] for item in selected]
     if not touched:
