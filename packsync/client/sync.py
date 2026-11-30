@@ -26,7 +26,11 @@ def load_state(instance_root: Path) -> dict[str, Any]:
         return {"files": {}}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {"files": {}}
+        if not isinstance(data, dict):
+            return {"files": {}}
+        if not isinstance(data.get("files"), dict):
+            data["files"] = {}
+        return data
     except (OSError, json.JSONDecodeError):
         return {"files": {}}
 
