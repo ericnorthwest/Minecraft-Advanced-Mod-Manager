@@ -11,7 +11,7 @@ The client reads its runtime configuration from `config.json` next to `main.py` 
 
 ## Status
 
-Initial development scaffold. The first milestone implements the manifest protocol, local scanning/planning, safe file application and restore-point foundations. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+First implementation is in place: the Textual client, FastAPI server, SHA-256 manifests, selected update plans, local mod disabling, conflict protection and restore points. It is an early development build, so test it on a copy of an instance before using it with an active modpack. See [the architecture](docs/ARCHITECTURE.md) and [deployment guide](docs/DEPLOYMENT.md).
 
 ## Quick start
 
@@ -56,7 +56,7 @@ server_data/
       kubejs/
 ```
 
-For manual publishing:
+For automatic publication, keep publish_mode set to watch in server_config.json. To publish manually, set publish_mode to manual and use:
 
 ```bash
 uv run python publish.py komaru-neoforge-1211
@@ -71,6 +71,23 @@ uv run python publish.py komaru-neoforge-1211
 - Personal folders such as `saves/`, `screenshots/`, `logs/` and launcher options are excluded by default.
 - Stop Minecraft before synchronizing an instance.
 
+## Build a Windows EXE
+
+On Windows:
+
+```bash
+uv sync --extra build
+uv run python build_client.py
+```
+
+The executable is written to dist/PackSync.exe. Keep config.json beside it; the client creates that file on first launch.
+
 ## Development
 
 Python 3.11+ and uv are recommended.
+
+```bash
+uv sync --extra dev
+uv run python -m compileall -q packsync
+uv run pytest -q
+```
