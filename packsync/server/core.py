@@ -42,8 +42,16 @@ def discover_packs(packs_dir: Path) -> list[dict[str, Any]]:
     return packs
 
 
-def build_manifest(pack_dir: Path, excluded_paths: list[str]) -> dict[str, Any]:
+def build_manifest(
+    pack_dir: Path,
+    excluded_paths: list[str],
+    previous_manifest: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     metadata = pack_metadata(pack_dir)
+    previous_files = {
+        item["path"]: item for item in (previous_manifest or {}).get("files", [])
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+    }
     entries: list[dict[str, Any]] = []
     for path in sorted(pack_dir.rglob("*")):
         if path.is_symlink() or not path.is_file():
@@ -55,9 +63,24 @@ def build_manifest(pack_dir: Path, excluded_paths: list[str]) -> dict[str, Any]:
             continue
         if is_excluded(relative, excluded_paths):
             continue
-        entries.append({"path": relative, "size": path.stat().st_size, "sha256": sha256_file(path)})
+        stat = path.stat()
+        previous = previous_files.get(relative, {})
+        if previous.get("size") == stat.st_size and previous.get("mtime_ns") == stat.st_mtime_ns:
+            digest = previous["sha256"]
+        else:
+            digest = sha256_file(path)
+        entries.append({
+            "path": relative,
+            "size": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "sha256": digest,
+        })
+    content_entries = [
+        {"path": item["path"], "size": item["size"], "sha256": item["sha256"]}
+        for item in entries
+    ]
     digest_source = json.dumps(
-        {"metadata": metadata, "files": entries},
+        {"metadata": metadata, "files": content_entries},
         sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")
     revision = hashlib.sha256(digest_source).hexdigest()
@@ -80,6 +103,11 @@ def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
         except (OSError, json.JSONDecodeError):
             old = {}
         if old.get("revision") == manifest.get("revision"):
+            # Refresh stat metadata for the watch-mode hash cache without making a new release.
+            payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n"
+            temporary = latest.with_suffix(".tmp")
+            temporary.write_text(payload, encoding="utf-8")
+            temporary.replace(latest)
             return latest
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     release = releases_dir / f'{manifest["version"]}_{stamp}.json'
