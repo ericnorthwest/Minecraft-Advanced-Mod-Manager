@@ -90,3 +90,36 @@ def test_manifest_revision_includes_metadata(tmp_path: Path) -> None:
 
 def test_normalized_path() -> None:
     assert normalize_rel_path("mods\\foo.jar") == "mods/foo.jar"
+
+
+def test_removed_unchanged_managed_file_is_planned_for_removal(tmp_path: Path) -> None:
+    instance = tmp_path / "instance"
+    config = instance / "config"
+    config.mkdir(parents=True)
+    old_file = config / "old-client.toml"
+    old_file.write_text("managed value", encoding="utf-8")
+    old_hash = __import__("hashlib").sha256(b"managed value").hexdigest()
+    save_state(instance, {"files": {"config/old-client.toml": old_hash}})
+    actions = compare_instance(
+        instance, {"files": []}, ["saves", "restorepoints", ".packsync"],
+        auto_disable_extra_mods=False,
+    )
+    assert len(actions) == 1
+    assert actions[0]["action"] == "remove"
+    assert actions[0]["selected"] is True
+
+
+def test_modified_file_removed_from_server_is_preserved(tmp_path: Path) -> None:
+    instance = tmp_path / "instance"
+    config = instance / "config"
+    config.mkdir(parents=True)
+    local_file = config / "custom.toml"
+    local_file.write_text("my local value", encoding="utf-8")
+    save_state(instance, {"files": {"config/custom.toml": "not-the-local-hash"}})
+    actions = compare_instance(
+        instance, {"files": []}, ["saves", "restorepoints", ".packsync"],
+        auto_disable_extra_mods=False,
+    )
+    assert len(actions) == 1
+    assert actions[0]["action"] == "conflict_keep"
+    assert actions[0]["selected"] is False
