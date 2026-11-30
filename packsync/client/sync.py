@@ -171,7 +171,8 @@ def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
     for relative, info in data.get("files", {}).items():
         target = safe_join(root, relative)
         disabled = target.with_name(target.name + ".disabled")
-        for candidate in (target, disabled):
+        temporary = target.with_name(target.name + ".packsync-tmp")
+        for candidate in (target, disabled, temporary):
             if candidate.exists() and candidate.is_file() and not candidate.is_symlink():
                 candidate.unlink()
         if info.get("existed"):
