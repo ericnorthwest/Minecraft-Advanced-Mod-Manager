@@ -114,8 +114,9 @@ def compare_instance(
 
 
 def _make_restorepoint(instance_root: Path, touched: list[str], version: str) -> Path:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    restorepoint = instance_root / "restorepoints" / f"{stamp}_{version}"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    version_tag = "".join(char for char in version if char.isalnum() or char in ".-_")[:32] or "unknown"
+    restorepoint = instance_root / "restorepoints" / f"{stamp}_{version_tag}"
     backup_root = restorepoint / "files"
     backup_root.mkdir(parents=True, exist_ok=True)
     records: dict[str, Any] = {}
@@ -140,8 +141,16 @@ def _make_restorepoint(instance_root: Path, touched: list[str], version: str) ->
             "backup": backup_relative,
             "restore_to": restore_to if existed else None,
         }
+    state_file = _state_path(instance_root)
+    state_existed = state_file.is_file()
+    if state_existed:
+        shutil.copy2(state_file, restorepoint / "state.json")
     (restorepoint / "restore.json").write_text(
-        json.dumps({"version": version, "files": records}, indent=2, ensure_ascii=False) + "\n",
+        json.dumps({
+            "version": version,
+            "files": records,
+            "state_existed": state_existed,
+        }, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return restorepoint
@@ -166,6 +175,13 @@ def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backup, destination)
         restored.append(relative)
+    state_file = _state_path(instance_root)
+    saved_state = restorepoint / "state.json"
+    if data.get("state_existed") and saved_state.is_file():
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(saved_state, state_file)
+    elif not data.get("state_existed"):
+        state_file.unlink(missing_ok=True)
     return restored
 
 
