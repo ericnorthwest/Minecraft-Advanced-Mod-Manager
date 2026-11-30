@@ -98,6 +98,11 @@ def create_app(settings: dict[str, Any] | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Unknown pack")
         if known[pack_id]["channel"] != channel:
             raise HTTPException(status_code=404, detail="Pack channel not found")
+        if settings.get("publish_mode") == "watch":
+            try:
+                await asyncio.to_thread(refresh_one, known[pack_id])
+            except (OSError, ValueError) as exc:
+                raise HTTPException(status_code=500, detail=f"Cannot refresh manifest: {exc}") from exc
         try:
             return load_latest_manifest(manifests_dir, pack_id)
         except (OSError, ValueError) as exc:
@@ -116,8 +121,12 @@ def create_app(settings: dict[str, Any] | None = None) -> FastAPI:
             if expected is None:
                 raise HTTPException(status_code=404, detail="File is not part of the published manifest")
             target = resolve_pack_file(packs_dir / pack_id, relative_path)
-            if target.stat().st_size != expected["size"]:
-                raise HTTPException(status_code=409, detail="File changed; wait for manifest refresh")
+            stat = target.stat()
+            if stat.st_size != expected["size"] or (
+                expected.get("mtime_ns") is not None
+                and stat.st_mtime_ns != expected["mtime_ns"]
+            ):
+                raise HTTPException(status_code=409, detail="File changed; refresh the manifest and retry")
             return FileResponse(target, filename=target.name, media_type="application/octet-stream")
         except HTTPException:
             raise
