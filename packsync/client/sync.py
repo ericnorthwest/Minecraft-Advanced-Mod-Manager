@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
-from packsync.common import is_excluded, safe_join, sha256_file
+from packsync.common import is_excluded, normalize_rel_path, safe_join, sha256_file
 from packsync.client.discovery import game_directory
 
 
@@ -47,11 +47,32 @@ def compare_instance(
 ) -> list[dict[str, Any]]:
     game_root = game_directory(instance_root)
     baseline = load_state(instance_root).get("files", {})
-    remote_files = {
-        item["path"]: item for item in manifest.get("files", [])
-        if isinstance(item, dict) and isinstance(item.get("path"), str)
-    }
+    remote_files: dict[str, dict[str, Any]] = {}
     actions: list[dict[str, Any]] = []
+    for item in manifest.get("files", []):
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ValueError("Server manifest contains an invalid file entry")
+        relative = item["path"]
+        try:
+            normalized = normalize_rel_path(relative)
+        except ValueError as exc:
+            raise ValueError(f"Server manifest contains an unsafe path: {relative!r}") from exc
+        if normalized != relative:
+            raise ValueError(f"Server manifest path is not normalized: {relative!r}")
+        digest = item.get("sha256")
+        size = item.get("size")
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest.lower())
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+        ):
+            raise ValueError(f"Server manifest contains invalid metadata for {relative!r}")
+        if relative in remote_files:
+            raise ValueError(f"Server manifest contains duplicate path: {relative!r}")
+        remote_files[relative] = item
 
     for relative, remote in sorted(remote_files.items()):
         if is_excluded(relative, excluded_paths):
