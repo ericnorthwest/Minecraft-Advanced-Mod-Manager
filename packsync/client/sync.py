@@ -215,7 +215,15 @@ def _make_restorepoint(instance_root: Path, touched: list[str], version: str) ->
 
 
 def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
-    data = json.loads((restorepoint / "restore.json").read_text(encoding="utf-8"))
+    restore_root = (instance_root / "restorepoints").resolve()
+    selected_point = restorepoint.resolve()
+    try:
+        selected_point.relative_to(restore_root)
+    except ValueError as exc:
+        raise ValueError("Restore point must be inside this instance's restorepoints directory") from exc
+    if selected_point == restore_root or not selected_point.is_dir():
+        raise ValueError("Invalid restore point directory")
+    data = json.loads((selected_point / "restore.json").read_text(encoding="utf-8"))
     root = game_directory(instance_root)
     restored: list[str] = []
     for relative, info in data.get("files", {}).items():
@@ -227,7 +235,7 @@ def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
                 candidate.unlink()
         if info.get("existed"):
             backup_relative = info["backup"]
-            backup = safe_join(restorepoint / "files", backup_relative)
+            backup = safe_join(selected_point / "files", backup_relative)
             destination = safe_join(root, info.get("restore_to") or relative)
             if not backup.is_file():
                 raise FileNotFoundError(f"Restorepoint backup is missing: {backup}")
@@ -235,7 +243,7 @@ def restore_point(instance_root: Path, restorepoint: Path) -> list[str]:
             shutil.copy2(backup, destination)
         restored.append(relative)
     state_file = _state_path(instance_root)
-    saved_state = restorepoint / "state.json"
+    saved_state = selected_point / "state.json"
     if data.get("state_existed") and saved_state.is_file():
         state_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(saved_state, state_file)
