@@ -8,7 +8,11 @@ from typing import Iterable
 def normalize_rel_path(value: str) -> str:
     normalized = value.replace("\\", "/").strip("/")
     path = PurePosixPath(normalized)
-    if not normalized or path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if (
+        not normalized
+        or path.is_absolute()
+        or any(part in ("", ".", "..") or ":" in part or "\\x00" in part for part in path.parts)
+    ):
         raise ValueError(f"Unsafe relative path: {value!r}")
     return path.as_posix()
 
@@ -16,7 +20,12 @@ def normalize_rel_path(value: str) -> str:
 def safe_join(root: Path, relative: str) -> Path:
     rel = normalize_rel_path(relative)
     base = root.resolve()
-    target = (base / Path(*PurePosixPath(rel).parts)).resolve(strict=False)
+    current = base
+    for part in PurePosixPath(rel).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"Refusing to follow symbolic link in managed path: {relative!r}")
+    target = current.resolve(strict=False)
     try:
         target.relative_to(base)
     except ValueError as exc:
