@@ -57,7 +57,7 @@ class SetupScreen(Screen):
             self.app.notify("No automatic XMCL directory was found.")
 
     @on(Button.Pressed, "#use-path")
-    def use_path(self) -> None:
+    async def use_path(self) -> None:
         raw = self.query_one("#instances-path", Input).value.strip().strip('"')
         path = Path(raw).expanduser()
         if path.name.casefold() != "instances" and (path / "instances").is_dir():
@@ -68,7 +68,7 @@ class SetupScreen(Screen):
         self.app.config["instances_dir"] = str(path.resolve())
         save_json(self.app.config_path, self.app.config)
         self.app.pop_screen()
-        self.app.call_after_refresh(self.app.refresh_inventory)
+        await self.app.refresh_inventory()
 
 
 class PlanScreen(Screen):
