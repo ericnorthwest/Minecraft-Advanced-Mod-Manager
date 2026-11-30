@@ -14,6 +14,8 @@ def pack_metadata(pack_dir: Path) -> dict[str, Any]:
     data: dict[str, Any] = {}
     if metadata_file.is_file():
         data = json.loads(metadata_file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{metadata_file} must contain a JSON object")
     pack_id = str(data.get("pack_id", pack_dir.name)).strip()
     if pack_id != pack_dir.name:
         raise ValueError(f"Pack ID {pack_id!r} must match folder name {pack_dir.name!r}")
