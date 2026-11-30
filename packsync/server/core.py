@@ -63,6 +63,10 @@ def build_manifest(
             continue
         if is_excluded(relative, excluded_paths):
             continue
+        try:
+            safe_join(pack_dir, relative)
+        except ValueError:
+            continue
         stat = path.stat()
         previous = previous_files.get(relative, {})
         if previous.get("size") == stat.st_size and previous.get("mtime_ns") == stat.st_mtime_ns:
@@ -110,7 +114,8 @@ def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
             temporary.replace(latest)
             return latest
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    release = releases_dir / f'{manifest["version"]}_{stamp}.json'
+    version_tag = "".join(char for char in str(manifest.get("version", "unknown")) if char.isalnum() or char in ".-_")[:32] or "unknown"
+    release = releases_dir / f'{version_tag}_{stamp}.json'
     payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
     release.write_text(payload, encoding="utf-8")
     temporary = latest.with_suffix(".tmp")
