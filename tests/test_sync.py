@@ -8,7 +8,7 @@ from packsync.client.discovery import load_instances
 from packsync.client.sync import (
     _make_restorepoint, compare_instance, load_state, restore_point, save_state,
 )
-from packsync.server.core import build_manifest, discover_packs
+from packsync.server.core import build_manifest, discover_pack_sources, discover_packs
 
 
 def test_rejects_path_traversal(tmp_path: Path) -> None:
@@ -134,7 +134,7 @@ def test_server_discovers_pack_by_passport_not_folder_name(tmp_path: Path) -> No
         "schema": 1,
         "pack_id": "public-pack-id",
         "name": "Example pack",
-        "channel": "stable",
+        "channel": " stable ",
         "version": "2.0.0",
     }
     (source / "pack-sync.json").write_text(json.dumps(passport), encoding="utf-8")
@@ -143,6 +143,9 @@ def test_server_discovers_pack_by_passport_not_folder_name(tmp_path: Path) -> No
     packs = discover_packs(packs_dir)
     assert len(packs) == 1
     assert packs[0]["pack_id"] == "public-pack-id"
+    assert packs[0]["channel"] == "stable"
+    sources = discover_pack_sources(packs_dir)
+    assert sources[0]["_directory"] == source.resolve()
 
     manifest = build_manifest(source, [])
     assert manifest["pack_id"] == "public-pack-id"

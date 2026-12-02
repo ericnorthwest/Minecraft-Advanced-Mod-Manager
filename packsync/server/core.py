@@ -24,9 +24,9 @@ def pack_metadata(pack_dir: Path) -> dict[str, Any]:
     pack_id = validate_pack_id(data.get("pack_id"))
     return {
         "pack_id": pack_id,
-        "name": str(data.get("name") or pack_id),
-        "version": str(data.get("version") or "1.0.0"),
-        "channel": str(data.get("channel") or "stable"),
+        "name": str(data.get("name") or pack_id).strip() or pack_id,
+        "version": str(data.get("version") or "1.0.0").strip() or "1.0.0",
+        "channel": str(data.get("channel") or "stable").strip() or "stable",
         "minecraft": data.get("minecraft", "1.21.1"),
         "loader": data.get("loader", "neoforge"),
         "description": str(data.get("description", "")),
