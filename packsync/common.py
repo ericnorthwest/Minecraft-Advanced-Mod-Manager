@@ -1,8 +1,39 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import Any, Iterable
+
+# pack-sync.json is the canonical passport. The dotted name remains readable
+# for packs created by older PackSync versions.
+PASSPORT_FILENAMES = ("pack-sync.json", ".packsync.json")
+_PACK_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
+def validate_pack_id(value: object) -> str:
+    """Return a safe, stable pack identifier read from a passport."""
+    if not isinstance(value, str):
+        raise ValueError("Pack passport must contain a string pack_id")
+    pack_id = value.strip()
+    if not _PACK_ID_PATTERN.fullmatch(pack_id) or pack_id in {".", ".."}:
+        raise ValueError(f"Invalid pack_id in passport: {value!r}")
+    return pack_id
+
+
+def load_pack_passport(pack_dir: Path) -> tuple[dict[str, Any], Path]:
+    """Load the passport from a pack root without inferring identity from its folder."""
+    for filename in PASSPORT_FILENAMES:
+        marker = pack_dir / filename
+        if marker.is_symlink() or not marker.is_file():
+            continue
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{marker} must contain a JSON object")
+        return data, marker
+    names = " or ".join(PASSPORT_FILENAMES)
+    raise FileNotFoundError(f"No pack passport found in {pack_dir} (expected {names})")
 
 
 def normalize_rel_path(value: str) -> str:

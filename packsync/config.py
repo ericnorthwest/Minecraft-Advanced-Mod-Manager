@@ -15,7 +15,7 @@ CLIENT_DEFAULTS: dict[str, Any] = {
     "excluded_paths": [
         "saves", "screenshots", "logs", "crash-reports",
         "options.txt", "optionsof.txt", "servers.dat", "servers.dat_old",
-        "pack-sync.json", ".packsync", "restorepoints",
+        "pack-sync.json", ".packsync.json", ".packsync", "restorepoints",
     ],
 }
 
@@ -29,7 +29,7 @@ SERVER_DEFAULTS: dict[str, Any] = {
     "publish_mode": "watch",
     "watch_interval_seconds": 60,
     "excluded_paths": [
-        ".packsync.json", ".git", ".DS_Store", "Thumbs.db",
+        "pack-sync.json", ".packsync.json", ".git", ".DS_Store", "Thumbs.db",
         "saves", "screenshots", "logs", "crash-reports",
         "restorepoints", ".packsync",
     ],

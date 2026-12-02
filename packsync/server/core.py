@@ -2,46 +2,69 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from packsync.common import is_excluded, normalize_rel_path, safe_join, sha256_file
+from packsync.common import (
+    PASSPORT_FILENAMES,
+    is_excluded,
+    load_pack_passport,
+    normalize_rel_path,
+    safe_join,
+    sha256_file,
+    validate_pack_id,
+)
 
 
 def pack_metadata(pack_dir: Path) -> dict[str, Any]:
-    metadata_file = pack_dir / ".packsync.json"
-    data: dict[str, Any] = {}
-    if metadata_file.is_file():
-        data = json.loads(metadata_file.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError(f"{metadata_file} must contain a JSON object")
-    pack_id = str(data.get("pack_id", pack_dir.name)).strip()
-    if pack_id != pack_dir.name:
-        raise ValueError(f"Pack ID {pack_id!r} must match folder name {pack_dir.name!r}")
+    """Read identity and metadata exclusively from the pack's JSON passport."""
+    data, _ = load_pack_passport(pack_dir)
+    pack_id = validate_pack_id(data.get("pack_id"))
     return {
         "pack_id": pack_id,
-        "name": str(data.get("name", pack_id)),
-        "version": str(data.get("version", "1.0.0")),
-        "channel": str(data.get("channel", "stable")),
+        "name": str(data.get("name") or pack_id),
+        "version": str(data.get("version") or "1.0.0"),
+        "channel": str(data.get("channel") or "stable"),
         "minecraft": data.get("minecraft", "1.21.1"),
         "loader": data.get("loader", "neoforge"),
         "description": str(data.get("description", "")),
     }
 
 
-def discover_packs(packs_dir: Path) -> list[dict[str, Any]]:
-    if not packs_dir.exists():
+def discover_pack_sources(packs_dir: Path) -> list[dict[str, Any]]:
+    """Find direct-child pack folders and retain their real paths internally.
+
+    A folder name is storage only. A pack is registered only when it contains
+    a valid passport. Duplicate IDs are omitted because routing them would be
+    ambiguous.
+    """
+    if not packs_dir.is_dir():
         return []
-    packs = []
+    candidates: list[dict[str, Any]] = []
     for folder in sorted(packs_dir.iterdir(), key=lambda item: item.name.casefold()):
         if not folder.is_dir() or folder.is_symlink() or folder.name.startswith("."):
             continue
         try:
-            packs.append(pack_metadata(folder))
+            metadata = pack_metadata(folder)
         except (OSError, ValueError, json.JSONDecodeError):
             continue
-    return packs
+        candidates.append({**metadata, "_directory": folder.resolve()})
+
+    counts = Counter(item["pack_id"] for item in candidates)
+    return sorted(
+        (item for item in candidates if counts[item["pack_id"]] == 1),
+        key=lambda item: item["pack_id"].casefold(),
+    )
+
+
+def discover_packs(packs_dir: Path) -> list[dict[str, Any]]:
+    """Public pack metadata; internal filesystem paths are never exposed."""
+    return [
+        {key: value for key, value in item.items() if key != "_directory"}
+        for item in discover_pack_sources(packs_dir)
+    ]
 
 
 def build_manifest(
@@ -63,7 +86,8 @@ def build_manifest(
             relative = normalize_rel_path(relative)
         except ValueError:
             continue
-        if is_excluded(relative, excluded_paths):
+        # The passport is server-side registration data, never game content.
+        if relative in PASSPORT_FILENAMES or is_excluded(relative, excluded_paths):
             continue
         try:
             safe_join(pack_dir, relative)
@@ -99,7 +123,8 @@ def build_manifest(
 
 
 def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
-    pack_dir = manifests_dir / manifest["pack_id"]
+    pack_id = validate_pack_id(manifest.get("pack_id"))
+    pack_dir = manifests_dir / pack_id
     releases_dir = pack_dir / "releases"
     releases_dir.mkdir(parents=True, exist_ok=True)
     latest = pack_dir / "latest.json"
@@ -116,8 +141,11 @@ def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
             temporary.replace(latest)
             return latest
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    version_tag = "".join(char for char in str(manifest.get("version", "unknown")) if char.isalnum() or char in ".-_")[:32] or "unknown"
-    release = releases_dir / f'{version_tag}_{stamp}.json'
+    version_tag = "".join(
+        char for char in str(manifest.get("version", "unknown"))
+        if char.isalnum() or char in ".-_"
+    )[:32] or "unknown"
+    release = releases_dir / f"{version_tag}_{stamp}.json"
     payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
     release.write_text(payload, encoding="utf-8")
     temporary = latest.with_suffix(".tmp")
@@ -127,6 +155,7 @@ def write_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Path:
 
 
 def load_latest_manifest(manifests_dir: Path, pack_id: str) -> dict[str, Any]:
+    pack_id = validate_pack_id(pack_id)
     path = safe_join(manifests_dir, f"{pack_id}/latest.json")
     if not path.is_file():
         raise FileNotFoundError(f"No published manifest for pack {pack_id!r}")

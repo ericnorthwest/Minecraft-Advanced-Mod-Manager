@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 from packsync.common import normalize_rel_path, safe_join
+from packsync.client.discovery import load_instances
 from packsync.client.sync import (
     _make_restorepoint, compare_instance, load_state, restore_point, save_state,
 )
-from packsync.server.core import build_manifest
+from packsync.server.core import build_manifest, discover_packs
 
 
 def test_rejects_path_traversal(tmp_path: Path) -> None:
@@ -123,3 +124,55 @@ def test_modified_file_removed_from_server_is_preserved(tmp_path: Path) -> None:
     assert len(actions) == 1
     assert actions[0]["action"] == "conflict_keep"
     assert actions[0]["selected"] is False
+
+
+def test_server_discovers_pack_by_passport_not_folder_name(tmp_path: Path) -> None:
+    packs_dir = tmp_path / "packs"
+    source = packs_dir / "folder-name-is-irrelevant"
+    (source / "mods").mkdir(parents=True)
+    passport = {
+        "schema": 1,
+        "pack_id": "public-pack-id",
+        "name": "Example pack",
+        "channel": "stable",
+        "version": "2.0.0",
+    }
+    (source / "pack-sync.json").write_text(json.dumps(passport), encoding="utf-8")
+    (source / "mods" / "example.jar").write_bytes(b"mod")
+
+    packs = discover_packs(packs_dir)
+    assert len(packs) == 1
+    assert packs[0]["pack_id"] == "public-pack-id"
+
+    manifest = build_manifest(source, [])
+    assert manifest["pack_id"] == "public-pack-id"
+    assert [item["path"] for item in manifest["files"]] == ["mods/example.jar"]
+    assert all(item["path"] != "pack-sync.json" for item in manifest["files"])
+
+
+def test_client_matches_instance_using_passport_not_folder_name(tmp_path: Path) -> None:
+    instances_dir = tmp_path / "instances"
+    instance = instances_dir / "Totally-Renamed-Launcher-Folder"
+    instance.mkdir(parents=True)
+    (instance / "pack-sync.json").write_text(json.dumps({
+        "schema": 1,
+        "pack_id": "server-defined-id",
+        "channel": "beta",
+    }), encoding="utf-8")
+
+    found = load_instances(instances_dir)
+    assert len(found) == 1
+    assert found[0].name == "Totally-Renamed-Launcher-Folder"
+    assert found[0].pack_id == "server-defined-id"
+    assert found[0].channel == "beta"
+
+
+def test_duplicate_server_pack_ids_are_not_published(tmp_path: Path) -> None:
+    packs_dir = tmp_path / "packs"
+    for folder_name in ("first-folder", "second-folder"):
+        folder = packs_dir / folder_name
+        folder.mkdir(parents=True)
+        (folder / "pack-sync.json").write_text(json.dumps({
+            "pack_id": "duplicate-id",
+        }), encoding="utf-8")
+    assert discover_packs(packs_dir) == []

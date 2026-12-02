@@ -1,5 +1,10 @@
 {
   "schema": 1,
   "pack_id": "komaru-neoforge-1211",
-  "channel": "stable"
+  "name": "Komaru",
+  "version": "1.0.0",
+  "channel": "stable",
+  "minecraft": "1.21.1",
+  "loader": "neoforge",
+  "description": "NeoForge 1.21.1 server pack"
 }

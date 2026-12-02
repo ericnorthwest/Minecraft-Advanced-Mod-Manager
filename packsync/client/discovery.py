@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from packsync.common import load_pack_passport, validate_pack_id
+
 
 @dataclass(frozen=True)
 class Instance:
+    # name is only a launcher-folder label for display; it is never used for matching.
     name: str
     path: Path
     pack_id: str
@@ -42,6 +44,25 @@ def discover_instances_dirs() -> list[Path]:
     return list(dict.fromkeys(found))
 
 
+def _read_instance_passport(folder: Path) -> tuple[str, str] | None:
+    # XMCL normally stores the passport at the instance root. Also accept it
+    # inside the actual game directory for packs laid out that way.
+    roots = [folder]
+    for child_name in (".minecraft", "minecraft"):
+        child = folder / child_name
+        if child.is_dir() and not child.is_symlink():
+            roots.append(child)
+    for root in roots:
+        try:
+            data, _ = load_pack_passport(root)
+            pack_id = validate_pack_id(data.get("pack_id"))
+            channel = str(data.get("channel") or "stable").strip() or "stable"
+            return pack_id, channel
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
+
+
 def load_instances(instances_dir: Path) -> list[Instance]:
     result: list[Instance] = []
     if not instances_dir.is_dir():
@@ -49,17 +70,11 @@ def load_instances(instances_dir: Path) -> list[Instance]:
     for folder in sorted(instances_dir.iterdir(), key=lambda item: item.name.casefold()):
         if not folder.is_dir() or folder.is_symlink():
             continue
-        marker = folder / "pack-sync.json"
-        if not marker.is_file():
+        passport = _read_instance_passport(folder)
+        if passport is None:
             continue
-        try:
-            data = json.loads(marker.read_text(encoding="utf-8"))
-            pack_id = str(data["pack_id"]).strip()
-            channel = str(data.get("channel", "stable")).strip() or "stable"
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
-            continue
-        if pack_id:
-            result.append(Instance(folder.name, folder.resolve(), pack_id, channel))
+        pack_id, channel = passport
+        result.append(Instance(folder.name, folder.resolve(), pack_id, channel))
     return result
 
 

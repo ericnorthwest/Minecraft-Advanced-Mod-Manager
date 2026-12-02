@@ -5,5 +5,5 @@
   "request_timeout_seconds": 30,
   "parallel_downloads": 4,
   "auto_disable_extra_mods": true,
-  "excluded_paths": ["saves", "screenshots", "logs", "crash-reports", "options.txt", "optionsof.txt", "servers.dat", "servers.dat_old", "pack-sync.json", ".packsync", "restorepoints"]
+  "excluded_paths": ["saves", "screenshots", "logs", "crash-reports", "options.txt", "optionsof.txt", "servers.dat", "servers.dat_old", "pack-sync.json", ".packsync.json", ".packsync", "restorepoints"]
 }
